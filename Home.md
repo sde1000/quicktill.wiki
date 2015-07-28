@@ -1,6 +1,6 @@
 # quicktill user information
 
-* The Keyboard
+* [[The Keyboard|Keyboard]]
  - different types of keys
 * Basic user instructions
  - how to sell something
