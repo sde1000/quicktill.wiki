@@ -151,3 +151,34 @@ If you edited `postgresql.conf` and set `listen_addresses` to anything other tha
 Wants=network-online.target
 After=network-online.target
 ```
+
+# Create the till configuration file
+
+Log in as "till" and create a directory `configweb` for the configuration. Create the till configuration file in this directory, for example `cp /usr/share/doc/quicktill19/examples/emfcamp.py ~/configweb/mysite.py`
+
+# Add till config pointer file
+
+To set the location of the configuration file you just created, so that you don't have to pass it as an option on the `runtill` command every time, create the directory `/etc/quicktill/` as root and add a file `configurl` pointing to your configuration file:
+```
+mkdir /etc/quicktill/
+echo file:///home/till/configweb/mysite.py >/etc/quicktill/configurl
+```
+
+# Enable Xero integration
+
+If you want to use the [Xero](https://www.xero.com/) integration, create file `/etc/quicktill/default-imports` and add the line `quicktill.xero`.
+
+# Edit the till configuration file as required
+
+You can check the config file for errors by running a till command like `runtill dbsetup`; if it fails to crash (and outputs default database contents) then the config file is at least syntactically correct!
+
+# Create the till database
+
+(If upgrading an existing till, create the database and import the database dump from the old installation instead.)
+
+```
+createdb mysite
+runtill syncdb
+```
+
+Run `runtill dbsetup >database-setup.yaml` to get a default database setup file, edit it to suit, and then run `runtill dbsetup database-setup.yaml` to load it into the database.
