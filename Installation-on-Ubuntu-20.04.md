@@ -142,3 +142,12 @@ Changes to these files don't take effect until postgresql is restarted:
 ```
 systemctl restart postgresql.service
 ```
+
+# Fix postgresql startup sequence
+
+If you edited `postgresql.conf` and set `listen_addresses` to anything other than `*` or `localhost`, you will probably find that postgresql tries to start at the wrong point in the boot sequence before those interfaces are configured, and ends up failing. To fix this, create the following as `/etc/systemd/system/postgresql@.service.d/override.conf`:
+```
+[Unit]
+Wants=network-online.target
+After=network-online.target
+```
