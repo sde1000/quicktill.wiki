@@ -85,6 +85,32 @@ Edit `/etc/libccid_Info.plist` and change `ifdDriverOptions` to `0x0001`
 
 This change will only take effect after a reboot.
 
+# Install userv shutdown/reboot services
+
+These allow unprivileged user accounts to shut down or reboot the till, using `userv root reboot` and `userv root poweroff`.
+
+As root:
+```
+cat >/etc/userv/services.d/reboot <<EOF
+if ( glob service-user root
+   )
+        reset
+        no-set-environment
+        suppress-args
+        no-disconnect-hup
+        execute reboot
+EOF
+cat >/etc/userv/services.d/poweroff <<EOF
+if ( glob service-user root
+   )
+        reset
+        no-set-environment
+        suppress-args
+        no-disconnect-hup
+        execute poweroff
+EOF
+```
+
 # Set stable name for receipt printer
 
 Copy the following to `/etc/udev/rules.d/60-receipt-printers.rules`:
