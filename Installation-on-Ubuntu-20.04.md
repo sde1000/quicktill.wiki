@@ -209,6 +209,16 @@ runtill syncdb
 
 Run `runtill dbsetup >database-setup.yaml` to get a default database setup file, edit it to suit, and then run `runtill dbsetup database-setup.yaml` to load it into the database.
 
+# Create the first till user
+
+The first till user will be a "superuser" with all permissions that will be used for the rest of the setup, interactively on the till and through the web interface.
+
+Run the following command, substituting the names as appropriate:
+```
+runtill adduser --webuser web-username "Full Name" "Short Name" $(runtill show-usertoken)
+```
+The command will appear to hang. Touch your token to the reader to continue; you'll use this to log in to the till interactively.
+
 # Create startup script
 
 Copy `/usr/share/doc/quicktill19/examples/login-scripts/startup-with-matchbox.sh` to the till user's home directory.
