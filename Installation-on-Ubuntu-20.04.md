@@ -226,3 +226,20 @@ Copy `/usr/share/doc/quicktill19/examples/login-scripts/startup-with-matchbox.sh
 Test using `startx ./startup-with-matchbox.sh` while logged in as `till` on the console.
 
 Edit `startup-with-matchbox.sh` to set font sizes, etc. as required. Colours and fonts for on-screen buttons can be set using the `gtk:custom_css` config option.
+
+# Setup auto-login of till user
+
+Append `/usr/share/doc/quicktill19/examples/login-scripts/bash-profile-fragment` to `.profile`:
+```
+cat /usr/share/doc/quicktill19/examples/login-scripts/bash-profile-fragment >>.profile
+```
+
+Copy `/usr/share/doc/quicktill19/examples/login-scripts/login-till` to `/usr/local/bin/`, and `/usr/share/doc/quicktill19/examples/login-scripts/override.conf` to `/etc/systemd/system/getty@tty1.service.d`. As root:
+```
+cp /usr/share/doc/quicktill19/examples/login-scripts/login-till /usr/local/bin/
+mkdir -p /etc/systemd/system/getty@tty1.service.d
+cp /usr/share/doc/quicktill19/examples/login-scripts/override.conf /etc/systemd/system/getty@tty1.service.d/
+systemctl daemon-reload
+```
+
+When you next log out on tty1, the till software should be started automatically.
