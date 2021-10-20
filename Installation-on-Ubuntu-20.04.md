@@ -208,3 +208,11 @@ runtill syncdb
 ```
 
 Run `runtill dbsetup >database-setup.yaml` to get a default database setup file, edit it to suit, and then run `runtill dbsetup database-setup.yaml` to load it into the database.
+
+# Create startup script
+
+Copy `/usr/share/doc/quicktill19/examples/login-scripts/startup-with-matchbox.sh` to the till user's home directory.
+
+Test using `startx ./startup-with-matchbox.sh` while logged in as `till` on the console.
+
+Edit `startup-with-matchbox.sh` to set font sizes, etc. as required. Colours and fonts for on-screen buttons can be set using the `gtk:custom_css` config option.
