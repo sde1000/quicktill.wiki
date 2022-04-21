@@ -180,7 +180,7 @@ After=network-online.target
 
 # Create the till configuration file
 
-Log in as "till" and create a directory `configweb` for the configuration. Create the till configuration file in this directory, for example `cp /usr/share/doc/quicktill19/examples/emfcamp.py ~/configweb/mysite.py`
+Log in as "till" and create a directory `configweb` for the configuration. Create the till configuration file in this directory, for example `cp /usr/share/doc/quicktill20/examples/emfcamp.py ~/configweb/mysite.py`
 
 # Add till config pointer file
 
@@ -221,7 +221,7 @@ The command will appear to hang. Touch your token to the reader to continue; you
 
 # Create startup script
 
-Copy `/usr/share/doc/quicktill19/examples/login-scripts/startup-with-matchbox.sh` to the till user's home directory.
+Copy `/usr/share/doc/quicktill20/examples/login-scripts/startup-with-matchbox.sh` to the till user's home directory.
 
 Test using `startx ./startup-with-matchbox.sh` while logged in as `till` on the console.
 
@@ -229,16 +229,16 @@ Edit `startup-with-matchbox.sh` to set font sizes, etc. as required. Colours and
 
 # Setup auto-login of till user
 
-Append `/usr/share/doc/quicktill19/examples/login-scripts/bash-profile-fragment` to `.profile`:
+Append `/usr/share/doc/quicktill20/examples/login-scripts/bash-profile-fragment` to `.profile`:
 ```
-cat /usr/share/doc/quicktill19/examples/login-scripts/bash-profile-fragment >>.profile
+cat /usr/share/doc/quicktill20/examples/login-scripts/bash-profile-fragment >>.profile
 ```
 
-Copy `/usr/share/doc/quicktill19/examples/login-scripts/login-till` to `/usr/local/bin/`, and `/usr/share/doc/quicktill19/examples/login-scripts/override.conf` to `/etc/systemd/system/getty@tty1.service.d`. As root:
+Copy `/usr/share/doc/quicktill20/examples/login-scripts/login-till` to `/usr/local/bin/`, and `/usr/share/doc/quicktill20/examples/login-scripts/override.conf` to `/etc/systemd/system/getty@tty1.service.d`. As root:
 ```
-cp /usr/share/doc/quicktill19/examples/login-scripts/login-till /usr/local/bin/
+cp /usr/share/doc/quicktill20/examples/login-scripts/login-till /usr/local/bin/
 mkdir -p /etc/systemd/system/getty@tty1.service.d
-cp /usr/share/doc/quicktill19/examples/login-scripts/override.conf /etc/systemd/system/getty@tty1.service.d/
+cp /usr/share/doc/quicktill20/examples/login-scripts/override.conf /etc/systemd/system/getty@tty1.service.d/
 systemctl daemon-reload
 ```
 
