@@ -72,7 +72,8 @@ EOF
 As root:
 ```
 apt-get update
-apt-get install quicktill20 quicktill-nfc-bridge quicktill-serial-barcode-bridge userv python3-gi-cairo gir1.2-gtk-3.0 xinit ttf-ubuntu-font-family xterm mutter x11-xserver-utils
+apt-get install quicktill20 quicktill-nfc-bridge quicktill-serial-barcode-bridge userv python3-gi-cairo gir1.2-gtk-3.0 xinit ttf-ubuntu-font-family xterm x11-xserver-utils
+apt-get install --no-install-recommends mutter
 ```
 
 Also install your favourite editor!
