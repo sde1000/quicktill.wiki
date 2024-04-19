@@ -244,3 +244,11 @@ systemctl daemon-reload
 ```
 
 When you next log out on tty1, the till software should be started automatically.
+
+# Disable sleep
+
+Consider disabling systemd units related to sleep and suspend:
+
+```
+systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target
+```
