@@ -558,12 +558,21 @@ Install till-boot using `apt-get install till-boot-pc-amd64
 till-boot-rpi-arm64` — this should install the current boot images and
 all the additional packages needed to serve them.
 
-Things to configure:
+Edit `/etc/exports` and add the following line to serve the till boot
+images:
 
-* Create `/var/lib/tftpboot`
-* Create/edit `/etc/till-boot/config.toml`
-* `/etc/exports` (export /usr/share/till-boot read-only)
-* `/etc/default/tftpd-hpa` (set TFTP_DIRECTORY=/var/lib/tftpboot)
+```
+/usr/share/till-boot	*(ro,no_subtree_check,all_squash)
+```
+
+Run `exportfs -a` to activate this configuration.
+
+Create a directory `/var/lib/tftpboot/` and edit
+`/etc/default/tftpd-hpa` to set `TFTP_DIRECTORY=/var/lib/tftpboot`.
+
+Create `/etc/till-boot/config.toml` from the example in
+`/usr/share/doc/till-boot-config/`. Edit as required, following the
+comments in the file.
 
 # Set up the DHCP server
 
