@@ -327,6 +327,8 @@ permissions, add them using `chmod 755 /home/till`. This is needed for
 the web server that we install later to be able to serve the till
 configuration from `/home/till/configweb/` to the clients.
 
+As the till user, create `/home/till/.local/bin/` which we will use later.
+
 # Install ntpsec
 
 Run `apt-get --purge install ntpsec`. If systemd-timesyncd was
@@ -432,6 +434,136 @@ with `runtill syncdb`, or restore a dump from a previous installation.
 
 Check that the till is working locally and can access the database by
 running `runtill listusers`.
+
+# Install and configure aptly
+
+aptly is used to manage a local repository of packages for the till
+clients: the till boot images don't include the till software, so they
+download it from the server on boot and then again at regular
+intervals to pick up any updates. Install it with `apt-get install
+aptly`, and configure it while logged in as the `till` user.
+
+Import the key for the quicktill repository (the same one shown above)
+using the command `gpg --no-default-keyring --keyring trustedkeys.gpg
+--import` with the key as stdin.
+
+Create the aptly mirror:
+
+```
+aptly mirror create \
+  -filter='!Name (~ till-boot-.*)' \
+  upstream-tills http://quicktill.assorted.org.uk/software tills main
+```
+
+Create a local repository to hold the packages being loaded by the
+till clients:
+
+```
+aptly repo create tills
+```
+
+Publish the repository:
+
+```
+aptly publish repo \
+  -distribution=tills \
+  -architectures=amd64,arm64 \
+  -skip-signing \
+  tills
+```
+
+Create an executable file `/home/till/.local/bin/update-netboot.sh`
+with the following contents (edit the quicktill package version as
+required):
+
+```
+#!/bin/bash
+
+aptly mirror update upstream-tills
+aptly repo import upstream-tills tills quicktill24
+aptly publish update --skip-signing tills
+```
+
+Now whenever you run this script, the local repository will be updated
+with the latest versions of the packages you specified.
+
+aptly doesn't delete package files by default when they are
+superceded. You can do this using `aptly db cleanup`.
+
+# Install and configure nginx
+
+Install nginx with `apt-get install nginx`.
+
+Create `/etc/nginx/sites-available/tillweb` with the following contents:
+
+```
+# Nginx configuration file for tillweb
+
+# Put in /etc/nginx/sites-available and make a symlink to it in
+# /etc/nginx/sites-enabled.
+
+# This assumes that the till configuration files to be served up are
+# in /home/till/configweb
+
+# No local Django service is installed
+
+server {
+    listen 80 default_server;
+    listen [::]:80 default_server;
+
+    server_name localhost;
+
+    location /till-boot {
+        alias /var/lib/tftpboot;
+    }
+
+    location /software {
+        alias /home/till/.aptly/public;
+    }
+
+    location / {
+        root /home/till/configweb;
+    }
+}
+```
+
+Delete the symlink `/etc/nginx/sites-enabled/default` and create a
+symlink from `/etc/nginx/sites-enabled/tillweb` to
+`/etc/nginx/sites-available/tillweb`.
+
+Reload the nginx configuration using `systemctl reload nginx`
+
+# Install and configure bind
+
+Install using `apt-get install bind9`.
+
+Edit `/etc/bind/named.conf.options`; add two `acl` entries at the top,
+and then in the `options` section add an `allow-recursion` line:
+
+```
+acl tills { 172.31.172.0/24; };
+acl local { 127.0.0.1; ::1; };
+[...]
+options {
+[...]
+        allow-recursion { tills; local; };
+};
+```
+
+Load the new configuration using `rndc reload`.
+
+# Install and configure till-boot and supporting services
+
+Install till-boot using `apt-get install till-boot-pc-amd64
+till-boot-rpi-arm64` — this should install the current boot images and
+all the additional packages needed to serve them.
+
+Things to configure:
+
+* Create `/var/lib/tftpboot`
+* Create/edit `/etc/till-boot/config.toml`
+* `/etc/exports` (export /usr/share/till-boot read-only)
+* `/etc/default/tftpd-hpa` (set TFTP_DIRECTORY=/var/lib/tftpboot)
 
 # Set up the DHCP server
 
