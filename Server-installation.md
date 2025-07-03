@@ -47,7 +47,7 @@ Some editing of configuration files will be required, so install your
 editor of choice. (`apt-get --no-install-recommends install emacs-nox`
 for me.)
 
-# Set up networking
+# Initial network setup
 
 We will be using systemd-networkd for network configuration, and
 nftables for firewalling and NAT. If this isn't the default on your OS
@@ -63,14 +63,18 @@ network. I've arbitrarily picked
 for these instructions; you could pick another range but you would
 have to make this change in all the configuration files that mention
 it. As long as it doesn't conflict with any other RFC1918 address
-space your site uses, you should be fine.
+space your site uses, you should be fine. This space is configured in
+the till client booting section below.
 
 ## systemd-networkd configuration
 
-You need two configuration files for systemd-networkd if you have two
-network interfaces. If you only have one network interface you need a
-third file as well, to set up the VLAN interface. These files all go
-in `/etc/systemd/network`.
+If you have two network interfaces, you only need to create one
+configuration file for systemd-networkd at the moment. If you only
+have one network interface and will be using a VLAN for the till
+clients, you need an additional configuration file to set up the VLAN
+interface.
+
+These files go in `/etc/systemd/network`.
 
 The local network configuration file is very simple. Substitute your
 network interface name for `enp1s0` as required. We call this file
@@ -91,8 +95,7 @@ DHCP=yes
 (If your network interface is called `eth0` or similar [eg. on
 Raspberry] then systemd-networkd will whinge that it is a potentially
 unpredictable interface name. That's ok, as long as it is the only
-ethernet interface. If it isn't, you can match the interface in a
-different way [eg. by MAC address] and/or also give it a stable name;
+ethernet interface. If it isn't, you can give it a stable name;
 [see the systemd-networkd manual for
 details](https://www.freedesktop.org/software/systemd/man/latest/systemd-networkd.html).)
 
@@ -107,7 +110,7 @@ Name=tills
 Kind=vlan
 
 [VLAN]
-Id=3
+Id=7
 ```
 
 You will also need to add a line to the Network section of
@@ -119,95 +122,16 @@ You will also need to add a line to the Network section of
 VLAN=tills
 ```
 
-The till client network configuration file is slightly more
-involved. Again, substitute the client network interface name for
-`enp2s0` as required; if using a VLAN then use interface name
-`tills`. This is `10-tills.network`:
-
-```
-[Match]
-Name=enp2s0
-
-[Link]
-RequiredForOnline=yes
-ActivationPolicy=always-up
-
-[Network]
-Description=Tills network
-DHCP=no
-Address=172.31.172.1/24
-Address=172.31.172.2/24
-IPForward=ipv4
-IPv6AcceptRA=false
-LinkLocalAddressing=no
-ConfigureWithoutCarrier=yes
-IgnoreCarrierLoss=yes
-```
+The systemd-networkd configuration file for the till client network
+will be generated automatically when you set up the till client
+booting configuration, later in these instructions.
 
 ## nftables configuration
 
-We need a simple nftables configuration to enable NAT for the till
-client network (if required — if the tills don't need to contact any
-external services you can omit this).
-
-This goes in `/etc/nftables.conf`, and you will need to substitute
-network interface names if you changed them above:
-
-```
-#!/usr/sbin/nft -f
-
-flush ruleset
-
-# Combined IPv4 and IPv6
-table inet filter {
-    chain input {
-        type filter hook input priority filter; policy drop;
-	ct state invalid drop
-	ct state {established, related} accept
-	# Drop connections to loopback not coming from loopback
-	iif != lo ip daddr 127.0.0.1/8 drop
-	# Accept loopback
-	iif lo accept
-	# Accept these on all interfaces
-	ip protocol icmp accept
-	meta l4proto ipv6-icmp accept
-	tcp dport { 22, 80, 443 } accept
-	# Accept everything from the tills network
-	iif enp2s0 accept
-	# Reject everything else politely
-	reject with icmp type admin-prohibited
-    }
-    chain forward {
-        type filter hook forward priority filter; policy drop;
-	# Only forward from/to the tills network
-	ip saddr 172.31.172.0/24 accept
-	ip daddr 172.31.172.0/24 accept
-    }
-    chain output {
-        type filter hook output priority filter; policy accept;
-    }
-}
-
-# IPv4 NAT for tills network, outputting to the network on enp1s0
-table nat {
-    chain prerouting {
-        type nat hook prerouting priority filter; policy accept;
-    }
-
-    chain postrouting {
-        type nat hook postrouting priority srcnat; policy accept;
-	ip saddr 172.31.172.0/24 oifname "enp1s0" masquerade
-    }
-}
-```
-
-If you need to open ports for any reason, you can add to the input
-chain, for example:
-
-```
-	# Accept database connections from ur.i.individualpubs.co.uk
-	tcp dport 5432 ip saddr 172.30.53.129/32 accept
-```
+The nftables configuration file `/etc/nftables.conf` will be generated
+automatically when you set up the till client booting configuration,
+later in these instructions. The default configuration file from the
+nftables package is an empty placeholder.
 
 ## Activate configuration and reboot
 
@@ -233,28 +157,11 @@ sde@till:~ $ networkctl
 IDX LINK  TYPE     OPERATIONAL SETUP     
   1 lo    loopback carrier     unmanaged
   2 eth0  ether    routable    configured
-  3 tills vlan     routable    configured
+  3 tills vlan     carrier     unmanaged
   4 wlan0 wlan     off         unmanaged
 
 4 links listed.
 ```
-
-You can check that the nftables ruleset has been loaded by running
-`nft list ruleset`:
-
-```
-root@till:/home/sde# nft list ruleset
-table inet filter {
-	chain input {
-		type filter hook input priority filter; policy drop;
-		ct state invalid drop
-[etc.]
-```
-
-If `nft list ruleset` does not output the rules you put in
-`/etc/nftables.conf` then you can find out what the problem is by
-running `journalctl -xeu nftables.service` and once you have fixed it,
-you can try again by running `systemctl start nftables.service`.
 
 # Add the quicktill repository
 
@@ -405,29 +312,81 @@ read this there may be a later version. Install it.
 You should probably also install `apgdiff`, which is required for the
 "checkdb" till command.
 
+## Till configuration as till user
+
+### Local configuration file
+
 Decide on a name for your till database and configuration
 (eg. `haymakers` or `emf`).
 
-Create `/etc/quicktill/` and put the following in
-`/etc/quicktill/configurl`, substituting your name for `mysite`:
+Create `~/.config/` if it does not already exist, and put the
+following in `~/.config/quicktill.toml`, substituting your name for
+`mysite`:
 
 ```
-file:///home/till/configweb/mysite.py
+# quicktill configuration file
+
+# This file is read from $XDG_CONFIG_DIRS/quicktill.toml (See
+# https://specifications.freedesktop.org/basedir-spec/latest/ for how
+# to interpret this location on your system; in practice, for most
+# installations this will be $HOME/.config/quicktill.toml)
+
+# This file is read at startup, before the command-line arguments are
+# parsed. Some entries in this file are used as defaults for these
+# arguments.
+
+## Every module in this list will be imported
+imports = [
+#   "quicktill.xero",
+]
+
+## Defaults for command-line arguments in client mode
+[client-defaults]
+
+## URL of site configuration file
+configurl = "file:///home/till/configweb/mysite.py"
+
+## Name of logging configuration file - OR - name of logging output file
+## (You can't specify both)
+# logconfig = "logconfig.toml"
+# logfile = "till.log"
+
+## Till type to use from site configuration file
+configname = "default"
+
+## Terminal name to store for transaction lines and payments created by
+## this till instance
+terminalname = "default"
+
+## User ID to use when no other user information is available
+# user = 1
+
+## Named database connection details. These can be referred to from
+## the site configuration file (as the "database" setting) or from the
+## command-line "--database" or "-d" argument (command-line default
+## set as "database" in the client and server configuration sections)
+
+## You can supply a sqlalchemy engine URL as sqlalchemy_url, or
+## specify keys dbname, user, password, host, port
+[database]
+
+[database.mysite]
+dbname = "mysite"
+
 ```
 
 If you will be using the [Xero integration](https://www.xero.com/)
-then put the following in `/etc/quicktill/default-imports`:
+then uncomment `quicktill.xero` from the imports list in the
+configuration file you just created.
 
-```
-quicktill.xero
-```
+Create `/home/till/configweb/`.
 
-## Till configuration as till user
-
-Log in as the `till` user and create `/home/till/configweb/`.
-
-Create the till configuration file in `/home/till/configweb/mysite.py`
-(substituting name as appropriate).
+Create the site configuration file in `/home/till/configweb/mysite.py`
+(substituting name as appropriate), either from one of the examples in
+`/usr/share/doc/quicktill24/examples/` or from an existing
+installation. Ensure the `database` setting in this configuration file
+is simply the name of the database section you created in the local
+till configuration file.
 
 Create the till database by running `createdb mysite`. Populate it
 with `runtill syncdb`, or restore a dump from a previous installation.
@@ -552,11 +511,12 @@ options {
 
 Load the new configuration using `rndc reload`.
 
-# Install and configure till-boot and supporting services
+# Set up till client booting over the network
 
 Install till-boot using `apt-get install till-boot-pc-amd64
-till-boot-rpi-arm64` — this should install the current boot images and
-all the additional packages needed to serve them.
+till-boot-rpi-arm64` — this should install the
+current boot images and all the additional packages needed to serve
+them.
 
 Edit `/etc/exports` and add the following line to serve the till boot
 images:
@@ -570,92 +530,27 @@ Run `exportfs -a` to activate this configuration.
 Create a directory `/var/lib/tftpboot/` and edit
 `/etc/default/tftpd-hpa` to set `TFTP_DIRECTORY=/var/lib/tftpboot`.
 
+Create `/etc/kea/` if it does not already exist.
+
 Create `/etc/till-boot/config.toml` from the example in
 `/usr/share/doc/till-boot-config/`. Edit as required, following the
-comments in the file.
+comments in the file. The example configuration includes a network
+section using `172.31.172.0/24` for the till client network; if you
+picked a different RFC1918 address space then change this in the
+configuration before continuing.
 
-# Set up the DHCP server
+Run `till-boot-config`; this will create files in `/var/lib/tftpboot/`
+to support all your configured till clients. It will also create
+`/etc/systemd/network/10-tills.network`, `/etc/nftables.conf` and
+`/etc/kea/kea-dhcp4.conf`.
 
-We currently use isc-dhcp-server. I know it's obsolete, but I don't
-have a suitable isc-kea configuration yet. (But I'm going to be
-working on it, so I won't put too much effort into this section now!)
+If the `kea-dhcp4-server` package is not installed, install it
+now. Choose not to use the `/etc/kea/kea-dhcp4.conf` file from the
+package and keep the file we just generated installed.
 
-* Install isc-dhcp-server (which will fail to start)
+Run `networkctl reload` to pick up changes to `10-tills.network`,
+`systemctl reload nftables` to pick up changes to
+`/etc/nftables.conf`, and `systemctl restart kea-dhcp4-server` to pick
+up changes to `/etc/kea/kea-dhcp4.conf`.
 
-* Edit `/etc/default/isc-dhcp-server`; set `INTERFACESv4="tills"` (or
-  whichever interface name you used) and **comment out**
-  `INTERFACESv6=""` (otherwise it will try to start the DHCPv6 server,
-  and fail)
-
-Use the following as the template for `/etc/dhcp/dhcpd.conf` (replace
-network addresses if you picked a different range earlier):
-
-```
-# dhcpd.conf
-#
-# Sample configuration file for ISC dhcpd
-#
-# Attention: If /etc/ltsp/dhcpd.conf exists, that will be used as
-# configuration file instead of this file.
-#
-
-option arch code 93 = unsigned integer 16;
-option space ipxe;
-option ipxe-encap-opts code 175 = encapsulate ipxe;
-option ipxe.no-pxedhcp code 176 = unsigned integer 8;
-
-# option definitions common to all supported networks...
-default-lease-time 600;
-max-lease-time 7200;
-
-# The ddns-updates-style parameter controls whether or not the server will
-# attempt to do a DNS update when a lease is confirmed. We default to the
-# behavior of the version 2 packages ('none', since DHCP v2 didn't
-# have support for DDNS.)
-ddns-update-style none;
-
-# If this DHCP server is the official DHCP server for the local
-# network, the authoritative directive should be uncommented.
-authoritative;
-
-# The tills subnet
-subnet 172.31.172.0 netmask 255.255.255.0 {
-  option routers 172.31.172.1;
-  option broadcast-address 172.31.172.255;
-  option domain-name-servers 172.31.172.1;
-  range 172.31.172.201 172.31.172.250;
-}
-
-# PC-based tills
-group {
-  if exists user-class and option user-class = "iPXE" {
-    option ipxe.no-pxedhcp 1;
-    filename = concat ("http://172.31.172.1/till-boot/", concat (host-decl-name, ".ipxe"));
-  } elsif option arch = 00:07 {
-    filename "ipxe.efi";
-  } else {
-    filename "ipxe.pxe";
-  }
-
-  next-server 172.31.172.1;
-
-  # Example PC till client:
-  host festival1 {
-    hardware ethernet 00:22:4D:DA:D8:BE;
-    fixed-address 172.31.172.11;
-  }
-}
-
-# Raspberry-based tills
-group {
-  option vendor-encapsulated-options 6:1:3:a:4:0:50:58:45:9:14:0:0:11:52:61:73:70:62:65:72:72:79:20:50:69:20:42:6f:6f:74:ff; # "Raspberry Pi Boot"
-  option vendor-class-identifier "PXEClient";
-  option tftp-server-name "172.31.172.1";
-
-  # Example Raspberry till client:
-  host pi4-1 {
-    hardware ethernet DC:A6:32:7E:1A:E3;
-    fixed-address 172.31.172.51;
-  }
-}
-```
+It should now be possible to boot the till clients over the network.
