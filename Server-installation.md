@@ -126,6 +126,18 @@ The systemd-networkd configuration file for the till client network
 will be generated automatically when you set up the till client
 booting configuration, later in these instructions.
 
+## Forwarding configuration
+
+If the system you are using has systemd-256 or later (eg. Debian 13)
+then the forwarding configuration in the generated systemd-networkd
+configuration file will not work. If you need the server to foward
+connections from the till clients to the outside world, edit
+`/etc/systemd/networkd.conf` and add the line `IPv4Forwarding=yes` to
+the `[Network]` section. To pick up this configuration change, you
+must restart systemd-networkd with `systemctl restart
+systemd-networkd` — reloading with `networkctl reload` is not
+sufficient.
+
 ## nftables configuration
 
 The nftables configuration file `/etc/nftables.conf` will be generated
