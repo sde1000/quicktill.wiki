@@ -6,7 +6,7 @@ network. Although quicktill is installed on the server and can be
 started in terminal mode from the command line for testing, the server
 doesn't act as a till itself.
 
-These instructions are based on Debian bookworm (or the corresponding
+These instructions are based on Debian trixie (or the corresponding
 release of Raspberry Pi OS Lite) but should be possible to adapt for
 other operating systems if required.
 
@@ -46,6 +46,8 @@ account "till"!
 Some editing of configuration files will be required, so install your
 editor of choice. (`apt-get --no-install-recommends install emacs-nox`
 for me.)
+
+If using trixie on a Raspberry, uninstall cloud-init and the dependencies it has pulled in.
 
 # Initial network setup
 
@@ -158,6 +160,7 @@ root@till:~# systemctl enable nftables
 [a bit of output]
 root@till:~# systemctl start systemd-networkd
 root@till:~# apt-get --purge remove network-manager modemmanager ifupdown
+root@till:~# apt-get --purge autoremove
 root@till:~# reboot
 ```
 
@@ -280,7 +283,7 @@ Wants=network-online.target
 After=network-online.target
 ```
 
-Edit `/etc/postgresql/15/main/postgresql.conf` (or possibily a
+Edit `/etc/postgresql/17/main/postgresql.conf` (or possibily a
 different number, depending on the version of postgresql
 installed). Change the `listen_addresses` setting to `*` if you are
 going to access the database over the network (eg. if the till web
@@ -289,7 +292,7 @@ interface is hosted on a different system), or to
 earlier) otherwise. Make sure the `listen_addresses` configuration
 line isn't commented out!
 
-Edit `/etc/postgresql/15/main/pg_hba.conf` and add a line similar to
+Edit `/etc/postgresql/17/main/pg_hba.conf` and add a line similar to
 the following at the end; substitute the database name you will be
 using in your installation for "dbname":
 
@@ -318,13 +321,46 @@ databases.
 
 ## Till configuration as root user
 
-The till software package is currently `quicktill24`; by the time you
-read this there may be a later version. Install it.
+Install packages required by the till software (some may already be installed, depending on your distribution):
 
-You should probably also install `apgdiff`, which is required for the
-"checkdb" till command.
+```
+apt-get install apgdiff virtualenv build-essential libcups2-dev libpq-dev
+```
 
 ## Till configuration as till user
+
+### Virtualenv
+
+Create an activate a python virtual environment with the most recent release of `pip` installed:
+
+```
+virtualenv venv
+. venv/bin/activate
+pip install -U pip
+```
+
+### Install and build python packages
+
+In the virtual environment, run `pip install -U --extra-index-url https://quicktill.assorted.org.uk/software/pip/ quicktill[tillweb]`
+
+Once done, you should be able to run `runtill --version` to check the installed version of the till software.
+
+Create a file `~/quicktill-version` with the following contents (replace "25" with the major version of whatever `runtill --version` said):
+
+```
+# This file is sourced by various update scripts
+QUICKTILL_MAJOR_VERSION=25
+```
+
+This file will be used by scripts we create later.
+
+### Shortcut link to runtill
+
+Create a symlink from `.local/bin/runtill` to `venv/bin/runtill` to enable the `runtill` command to be used without first activating the virtual environment:
+
+```
+ln -s ~/venv/bin/runtill ~/.local/bin/
+```
 
 ### Local configuration file
 
@@ -394,11 +430,11 @@ configuration file you just created.
 Create `/home/till/configweb/`.
 
 Create the site configuration file in `/home/till/configweb/mysite.py`
-(substituting name as appropriate), either from one of the examples in
-`/usr/share/doc/quicktill24/examples/` or from an existing
-installation. Ensure the `database` setting in this configuration file
-is simply the name of the database section you created in the local
-till configuration file.
+(substituting name as appropriate), either from
+[one of the examples](https://github.com/sde1000/quicktill/tree/main/examples)
+or from an existing installation. Ensure the `database` setting in this
+configuration file is simply the name of the database section you
+created in the local till configuration file.
 
 Create the till database by running `createdb mysite`. Populate it
 with `runtill syncdb`, or restore a dump from a previous installation.
@@ -443,19 +479,25 @@ aptly publish repo \
   tills
 ```
 
-Create an executable file `/home/till/.local/bin/update-netboot.sh`
-with the following contents (edit the quicktill package version as
-required):
+Create an executable file `/home/till/.local/bin/update-quicktill.sh`
+with the following contents:
 
 ```
 #!/bin/bash
 
+set -e
+
+source ~/quicktill-version
+source ~/venv/bin/activate
+
+pip install --extra-index-url https://quicktill.assorted.org.uk/software/pip/ "quicktill[tillweb](== ${QUICKTILL_MAJOR_VERSION}.*)"
+
 aptly mirror update upstream-tills
-aptly repo import upstream-tills tills quicktill24
+aptly repo import upstream-tills tills quicktill${QUICKTILL_MAJOR_VERSION}
 aptly publish update --skip-signing tills
 ```
 
-Now whenever you run this script, the local repository will be updated
+Now whenever you run this script, the local repository and quicktill installation will be updated
 with the latest versions of the packages you specified.
 
 aptly doesn't delete package files by default when they are
