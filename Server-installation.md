@@ -147,9 +147,14 @@ automatically when you set up the till client booting configuration,
 later in these instructions. The default configuration file from the
 nftables package is an empty placeholder.
 
+## Stub resolver configuration
+
+You may need to install `systemd-resolved` to continue to have a
+functioning stub resolver.
+
 ## Activate configuration and reboot
 
-After creating all these files, enable systemd-network and nftables,
+After creating all these files, enable systemd-networkd and nftables,
 uninstall or deactivate the default network configuration package, and
 reboot:
 
@@ -217,6 +222,18 @@ deb http://quicktill.assorted.org.uk/software tills main
 
 Check that `apt-get update` doesn't complain about keys, etc.
 
+# Install ntpsec
+
+Run `apt-get --purge install ntpsec`. If systemd-timesyncd was
+installed, it will be removed.
+
+The default configuration of ntpsec should work fine — it will keep
+local system time synchronised with the network, and will also provide
+time service to the till clients.
+
+To check it is working, run `ntpq -c sysinfo` and check the output
+looks sensible.
+
 # Create the till user
 
 This user will own the postgresql database and its home directory will
@@ -249,19 +266,12 @@ permissions, add them using `chmod 755 /home/till`. This is needed for
 the web server that we install later to be able to serve the till
 configuration from `/home/till/configweb/` to the clients.
 
-As the till user, create `/home/till/.local/bin/` which we will use later.
+As the till user, create `/home/till/.local/bin/` which we will use later:
 
-# Install ntpsec
-
-Run `apt-get --purge install ntpsec`. If systemd-timesyncd was
-installed, it will be removed.
-
-The default configuration of ntpsec should work fine — it will keep
-local system time synchronised with the network, and will also provide
-time service to the till clients.
-
-To check it is working, run `ntpq -c sysinfo` and check the output
-looks sensible.
+```
+root@till:~# su - till
+till@till:~$ mkdir -p .local/bin
+```
 
 # Install and configure postgresql
 
@@ -331,7 +341,7 @@ apt-get install apgdiff virtualenv build-essential libcups2-dev libpq-dev
 
 ### Virtualenv
 
-Create an activate a python virtual environment with the most recent release of `pip` installed:
+Create and activate a python virtual environment with the most recent release of `pip` installed:
 
 ```
 virtualenv venv
@@ -345,11 +355,11 @@ In the virtual environment, run `pip install -U --extra-index-url https://quickt
 
 Once done, you should be able to run `runtill --version` to check the installed version of the till software.
 
-Create a file `~/quicktill-version` with the following contents (replace "25" with the major version of whatever `runtill --version` said):
+Create a file `~/quicktill-version` with the following contents (replace "26" with the major version of whatever `runtill --version` said):
 
 ```
 # This file is sourced by various update scripts
-QUICKTILL_MAJOR_VERSION=25
+QUICKTILL_MAJOR_VERSION=26
 ```
 
 This file will be used by scripts we create later.
