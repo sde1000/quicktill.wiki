@@ -33,6 +33,7 @@ Network requirements:
 Recommendations:
 
 * Find the MAC address of the new system and set up DNS, DHCP etc. so that it will have a name and static IP address
+* If the system is behind NAT, set up port forwarding and/or a SNI proxy so that connections to the till's DNS name ports 80 and 443 are forwarded to the till — this is required if you want to use letsencrypt to obtain a certificate for the till's web interface
 
 # Install the OS
 
@@ -222,358 +223,66 @@ deb http://quicktill.assorted.org.uk/software tills main
 
 Check that `apt-get update` doesn't complain about keys, etc.
 
-# Install ntpsec
+# Install quicktill-config
 
-Run `apt-get --purge install ntpsec`. If systemd-timesyncd was
-installed, it will be removed.
+Run `apt-get --purge install quicktill-config`. A number of packages
+will be installed, and you will be asked some configuration questions:
 
-The default configuration of ntpsec should work fine — it will keep
-local system time synchronised with the network, and will also provide
-time service to the till clients.
+* The name of the site (eg. "Rose and Crown")
+* The name to use for the till database (eg. "roseandcrown")
+* The till's DNS name, for access to its web interface
+* Whether you are ready to obtain a certificate through letsencrypt
 
-To check it is working, run `ntpq -c sysinfo` and check the output
-looks sensible.
+If you want to be asked further questions, or change any of your
+answers, run `dpkg-reconfigure quicktill-config` and you will be asked
+additionally:
 
-# Create the till user
+* The username to use for the user account that will run the till web interface
+* The address and prefix length to use for the till client network
 
-This user will own the postgresql database and its home directory will
-be the location of the till configuration file.
-
-```
-root@till:~# adduser till
-Adding user `till' ...
-Adding new group `till' (1001) ...
-Adding new user `till' (1001) with group `till (1001)' ...
-Creating home directory `/home/till' ...
-Copying files from `/etc/skel' ...
-New password: 
-Retype new password: 
-passwd: password updated successfully
-Changing the user information for till
-Enter the new value, or press ENTER for the default
-	Full Name []: Till user
-	Room Number []: 
-	Work Phone []: 
-	Home Phone []: 
-	Other []: 
-Is the information correct? [Y/n] 
-Adding new user `till' to supplemental / extra groups `users' ...
-Adding user `till' to group `users' ...
-```
-
-If the till home directory `/home/till/` doesn't have global read
-permissions, add them using `chmod 755 /home/till`. This is needed for
-the web server that we install later to be able to serve the till
-configuration from `/home/till/configweb/` to the clients.
-
-As the till user, create `/home/till/.local/bin/` which we will use later:
-
-```
-root@till:~# su - till
-till@till:~$ mkdir -p .local/bin
-```
-
-# Install and configure postgresql
-
-Run `apt-get install postgresql`.
-
-## postgresql network configuration
-
-The default postgresql installation doesn't wait for the network to be
-fully configured before starting postgresql. If you are going to
-specify a particular network interface for postgresql to listen on in
-its configuration file (instead of `*`), you must add the following to
-`/etc/systemd/system/postgresql@.service.d/override.conf` (which you
-can do with `systemctl edit postgresql@.service` if you find that
-easier):
-
-```
-[Unit]
-Wants=network-online.target
-After=network-online.target
-```
-
-Edit `/etc/postgresql/17/main/postgresql.conf` (or possibily a
-different number, depending on the version of postgresql
-installed). Change the `listen_addresses` setting to `*` if you are
-going to access the database over the network (eg. if the till web
-interface is hosted on a different system), or to
-`localhost,172.31.172.1` (or whichever client network you picked
-earlier) otherwise. Make sure the `listen_addresses` configuration
-line isn't commented out!
-
-Edit `/etc/postgresql/17/main/pg_hba.conf` and add a line similar to
-the following at the end; substitute the database name you will be
-using in your installation for "dbname":
-
-```
-host dbname all 172.31.172.0/24 trust
-```
-
-If you will be accessing the database over the network, add suitable
-`pg_hba.conf` lines to permit that access as well.
-
-Now restart postgresql using `systemctl restart postgresql.service`.
-
-## postgresql configuration for till user
-
-As root, run the following:
-
-```
-root@till:~# su - postgres
-postgres@till:~$ createuser -d -e till
-```
-
-When logged in as `till` you should now be able to create and drop
-databases.
+A number of packages will be configured automatically, and the till
+user account will be created. (By default it is called "till" and has
+a disabled password; you could set a password using `passwd` or
+install a ssh public key in `/home/till/.ssh/authorized_keys`.
 
 # Install and configure the till software locally
 
-## Till configuration as root user
+Log in to the till user account.
 
-Install packages required by the till software (some may already be installed, depending on your distribution):
+Run `update-quicktill`. This will install and configure a number of python packages:
 
-```
-apt-get install apgdiff virtualenv build-essential libcups2-dev libpq-dev
-```
-
-## Till configuration as till user
-
-### Virtualenv
-
-Create and activate a python virtual environment with the most recent release of `pip` installed:
-
-```
-virtualenv venv
-. venv/bin/activate
-pip install -U pip
-```
-
-### Install and build python packages
-
-In the virtual environment, run `pip install -U --extra-index-url https://quicktill.assorted.org.uk/software/pip/ quicktill[tillweb]`
-
-Once done, you should be able to run `runtill --version` to check the installed version of the till software.
-
-Create a file `~/quicktill-version` with the following contents (replace "26" with the major version of whatever `runtill --version` said):
-
-```
-# This file is sourced by various update scripts
-QUICKTILL_MAJOR_VERSION=26
-```
-
-This file will be used by scripts we create later.
-
-### Shortcut link to runtill
-
-Create a symlink from `.local/bin/runtill` to `venv/bin/runtill` to enable the `runtill` command to be used without first activating the virtual environment:
-
-```
-ln -s ~/venv/bin/runtill ~/.local/bin/
-```
-
-### Local configuration file
-
-Decide on a name for your till database and configuration
-(eg. `haymakers` or `emf`).
-
-Create `~/.config/` if it does not already exist, and put the
-following in `~/.config/quicktill.toml`, substituting your name for
-`mysite`:
-
-```
-# quicktill configuration file
-
-# This file is read from $XDG_CONFIG_DIRS/quicktill.toml (See
-# https://specifications.freedesktop.org/basedir-spec/latest/ for how
-# to interpret this location on your system; in practice, for most
-# installations this will be $HOME/.config/quicktill.toml)
-
-# This file is read at startup, before the command-line arguments are
-# parsed. Some entries in this file are used as defaults for these
-# arguments.
-
-## Every module in this list will be imported
-imports = [
-#   "quicktill.xero",
-]
-
-## Defaults for command-line arguments in client mode
-[client-defaults]
-
-## URL of site configuration file
-configurl = "file:///home/till/configweb/mysite.py"
-
-## Name of logging configuration file - OR - name of logging output file
-## (You can't specify both)
-# logconfig = "logconfig.toml"
-# logfile = "till.log"
-
-## Till type to use from site configuration file
-configname = "default"
-
-## Terminal name to store for transaction lines and payments created by
-## this till instance
-terminalname = "default"
-
-## User ID to use when no other user information is available
-# user = 1
-
-## Named database connection details. These can be referred to from
-## the site configuration file (as the "database" setting) or from the
-## command-line "--database" or "-d" argument (command-line default
-## set as "database" in the client and server configuration sections)
-
-## You can supply a sqlalchemy engine URL as sqlalchemy_url, or
-## specify keys dbname, user, password, host, port
-[database]
-
-[database.mysite]
-dbname = "mysite"
-
-```
+* It will create a virtualenv to run the packages in, at ~/venv/
+* It will install `quicktill`, `tillweb` and their dependencies
+* It will create symlinks for the `quicktill` and `tillweb` commands in `~/.local/bin/`
+* It will save the major version of `quicktill` in ~/quicktill-version — subsequent runs of `update-quicktill` won't update to a later version unless you edit this file
+* It will set up a package repository to serve the till software to the clients
+* It will create the till database and web interface database
+* It will create default configurations for the till and web interface in `~/.config/quicktill.toml`, `~/.config/tillweb.toml`, `~/configweb/sitename.py` and `~/web/`
+* It will arrange for the web interface to be started automatically
 
 If you will be using the [Xero integration](https://www.xero.com/)
-then uncomment `quicktill.xero` from the imports list in the
-configuration file you just created.
+then uncomment `quicktill.xero` from the imports list in
+`~/.config/quicktill.toml`.
 
-Create `/home/till/configweb/`.
-
-Create the site configuration file in `/home/till/configweb/mysite.py`
-(substituting name as appropriate), either from
+Edit the site configuration file in `~/configweb/sitename.py`
+(substituting for the name as appropriate), either from
 [one of the examples](https://github.com/sde1000/quicktill/tree/main/examples)
-or from an existing installation. Ensure the `database` setting in this
-configuration file is simply the name of the database section you
-created in the local till configuration file.
-
-Create the till database by running `createdb mysite`. Populate it
-with `runtill syncdb`, or restore a dump from a previous installation.
+or from an existing installation.
 
 Check that the till is working locally and can access the database by
 running `runtill listusers`.
 
-# Install and configure aptly
+To update to the latest compatible version of the till software,
+re-run `update-quicktill`.
 
-aptly is used to manage a local repository of packages for the till
-clients: the till boot images don't include the till software, so they
-download it from the server on boot and then again at regular
-intervals to pick up any updates. Install it with `apt-get install
-aptly`, and configure it while logged in as the `till` user.
-
-Import the key for the quicktill repository (the same one shown above)
-using the command `gpg --no-default-keyring --keyring trustedkeys.gpg
---import` with the key as stdin.
-
-Create the aptly mirror:
-
-```
-aptly mirror create \
-  -filter='!Name (~ till-boot-.*)' \
-  upstream-tills http://quicktill.assorted.org.uk/software tills main
-```
-
-Create a local repository to hold the packages being loaded by the
-till clients:
-
-```
-aptly repo create tills
-```
-
-Publish the repository:
-
-```
-aptly publish repo \
-  -distribution=tills \
-  -architectures=amd64,arm64 \
-  -skip-signing \
-  tills
-```
-
-Create an executable file `/home/till/.local/bin/update-quicktill.sh`
-with the following contents:
-
-```
-#!/bin/bash
-
-set -e
-
-source ~/quicktill-version
-source ~/venv/bin/activate
-
-pip install --extra-index-url https://quicktill.assorted.org.uk/software/pip/ "quicktill[tillweb](== ${QUICKTILL_MAJOR_VERSION}.*)"
-
-aptly mirror update upstream-tills
-aptly repo import upstream-tills tills quicktill${QUICKTILL_MAJOR_VERSION}
-aptly publish update --skip-signing tills
-```
-
-Now whenever you run this script, the local repository and quicktill installation will be updated
-with the latest versions of the packages you specified.
+If there is a later, incompatible version available then
+`update-quicktill` will notify you. When you are ready to upgrade to
+it (and have read the release notes regarding database migrations and
+configuration file updates), edit ~/quicktill-version and re-run
+`update-quicktill`.
 
 aptly doesn't delete package files by default when they are
 superceded. You can do this using `aptly db cleanup`.
-
-# Install and configure nginx
-
-Install nginx with `apt-get install nginx`.
-
-Create `/etc/nginx/sites-available/tillweb` with the following contents:
-
-```
-# Nginx configuration file for tillweb
-
-# Put in /etc/nginx/sites-available and make a symlink to it in
-# /etc/nginx/sites-enabled.
-
-# This assumes that the till configuration files to be served up are
-# in /home/till/configweb
-
-# No local Django service is installed
-
-server {
-    listen 80 default_server;
-    listen [::]:80 default_server;
-
-    server_name localhost;
-
-    location /till-boot {
-        alias /var/lib/tftpboot;
-    }
-
-    location /software {
-        alias /home/till/.aptly/public;
-    }
-
-    location / {
-        root /home/till/configweb;
-    }
-}
-```
-
-Delete the symlink `/etc/nginx/sites-enabled/default` and create a
-symlink from `/etc/nginx/sites-enabled/tillweb` to
-`/etc/nginx/sites-available/tillweb`.
-
-Reload the nginx configuration using `systemctl reload nginx`
-
-# Install and configure bind
-
-Install using `apt-get install bind9`.
-
-Edit `/etc/bind/named.conf.options`; add two `acl` entries at the top,
-and then in the `options` section add an `allow-recursion` line:
-
-```
-acl tills { 172.31.172.0/24; };
-acl local { 127.0.0.1; ::1; };
-[...]
-options {
-[...]
-        allow-recursion { tills; local; };
-};
-```
-
-Load the new configuration using `rndc reload`.
 
 # Set up till client booting over the network
 
@@ -581,20 +290,6 @@ Install till-boot using `apt-get install till-boot-pc-amd64
 till-boot-rpi-arm64` — this should install the
 current boot images and all the additional packages needed to serve
 them.
-
-Edit `/etc/exports` and add the following line to serve the till boot
-images:
-
-```
-/usr/share/till-boot	*(ro,no_subtree_check,all_squash)
-```
-
-Run `exportfs -a` to activate this configuration.
-
-Create a directory `/var/lib/tftpboot/` and edit
-`/etc/default/tftpd-hpa` to set `TFTP_DIRECTORY=/var/lib/tftpboot`.
-
-Create `/etc/kea/` if it does not already exist.
 
 Create `/etc/till-boot/config.toml` from the example in
 `/usr/share/doc/till-boot-config/`. Edit as required, following the
