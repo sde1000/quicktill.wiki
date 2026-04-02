@@ -50,6 +50,15 @@ for me.)
 
 If using trixie on a Raspberry, uninstall cloud-init and the dependencies it has pulled in.
 
+If you encounter DNS problems while setting up a Raspberry, especially
+after moving it from one place to another, check:
+
+* Is `/etc/resolv.conf` pointing at the appropriate resolver? It may be safest to point it at your local network's resolver rather than localhost, because of the next item...
+
+* Has ntpsec managed to get the correct time? If the time is set incorrectly then bind9 will refuse to resolve anything that relies on DNSSEC — including the time servers. To fix this, set the time manually and then restart bind9 and ntpsec.
+
+Consider installing [the optional RTC battery](https://www.raspberrypi.com/documentation/computers/raspberry-pi.html#real-time-clock-rtc) if using a Pi 5, and remember to configure battery charging.
+
 # Initial network setup
 
 We will be using systemd-networkd for network configuration, and
